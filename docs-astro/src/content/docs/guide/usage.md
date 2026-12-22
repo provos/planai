@@ -82,13 +82,13 @@ PlanAI allows you to easily integrate AI capabilities into your workflow using L
 from planai import LLMTaskWorker, llm_from_config
 
 class AIAnalyzer(LLMTaskWorker):
-    prompt = "Analyze the processed data and provide insights."
+    prompt: str = "Analyze the processed data and provide insights."
     llm_input_type: Type[Task] = ProcessedData
     output_types: List[Type[Task]] = [AnalysisResult]
 
 
 # Initialize LLM
-llm = llm_from_config(provider="openai", model_name="gpt-4o")
+llm = llm_from_config(provider="openai", model_name="gpt-6.1-terra")
 
 # Add to workflow
 ai_analyzer = AIAnalyzer(llm=llm)
@@ -213,7 +213,7 @@ The directory is discovered from the task's provenance: publish a `WorkspaceTask
 from planai import Graph, WorkspaceLLMTaskWorker, WorkspaceTask, llm_from_config
 
 class CodeReviewer(WorkspaceLLMTaskWorker):
-    prompt = "Review the code in this repository and write your findings to review.md."
+    prompt: str = "Review the code in this repository and write your findings to review.md."
     llm_input_type: Type[Task] = WorkspaceTask
     output_types: List[Type[Task]] = [ReviewResult]
 

@@ -77,7 +77,10 @@ class LLMTaskWorker(BaseLLMTaskWorker):
     )
     temperature: Optional[float] = Field(
         default=None,
-        description="The temperature to use for the LLM. If not set, the LLM default is used",
+        description=(
+            "The temperature to use for the LLM. If not set, the LLM default is used. "
+            "Models that dropped the parameter (including all Claude models) ignore it."
+        ),
         le=1.0,
         ge=0.0,
     )
@@ -365,4 +368,9 @@ class CachedLLMTaskWorker(CachedTaskWorker, LLMTaskWorker):
         upstream_cache_key += (
             f" - {system_prompt} - {full_prompt} - {self.llm.model_name}"
         )
+        # appended only when set, so that keys without an effort stay the same;
+        # mocks and other stand-ins may not have a real effort
+        effort = getattr(self.llm, "effort", None)
+        if isinstance(effort, str) and effort:
+            upstream_cache_key += f" - effort={effort}"
         return hashlib.sha1(upstream_cache_key.encode()).hexdigest()

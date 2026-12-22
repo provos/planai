@@ -288,7 +288,7 @@ def main():
 
     search_worker = SearchNewsWorker()
 
-    llm = llm_from_config(provider="openai", model_name="gpt-4o-mini")
+    llm = llm_from_config(provider="openai", model_name="gpt-6-luna")
 
     select_worker = SelectInterestingNews(
         llm=llm, profile_description=profile_description
@@ -297,7 +297,7 @@ def main():
     cleaner_worker = PageCleaner(llm=llm)
     combine_worker = CombineResults()
 
-    llm_reasoning = llm_from_config(provider="openai", model_name="gpt-4o")
+    llm_reasoning = llm_from_config(provider="openai", model_name="gpt-6.1-terra")
     post_worker = CreatePostWorker(
         llm=llm_reasoning, profile_description=profile_description
     )

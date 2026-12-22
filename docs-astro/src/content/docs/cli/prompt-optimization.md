@@ -23,12 +23,12 @@ First, enable debug logging in your LLMTaskWorker:
 
 ```python
 class MyAnalyzer(LLMTaskWorker):
-    prompt = "Analyze this data and provide insights"
+    prompt: str = "Analyze this data and provide insights"
     llm_input_type: Type[Task] = DataTask
     output_types: List[Type[Task]] = [AnalysisResult]
     
     # Enable debug mode to generate logs
-    debug_mode = True
+    debug_mode: bool = True
 ```
 
 ### 2. Generate Debug Data
@@ -50,7 +50,7 @@ graph.run(initial_tasks=[...])
 Run the prompt optimization:
 
 ```bash
-planai --llm-provider openai --llm-model gpt-4o-mini --llm-reason-model gpt-4 \
+planai --llm-provider openai --llm-model gpt-6-luna --llm-reason-model gpt-6.1-terra \
   optimize-prompt \
   --python-file my_app.py \
   --class-name MyAnalyzer \
@@ -177,12 +177,12 @@ Provide specific scoring criteria in your goal:
 Use specialized models for optimization:
 
 ```bash
-# Use GPT-4 for reasoning and optimization
-planai --llm-provider openai --llm-model gpt-4o-mini --llm-reason-model gpt-4 \
+# Use OpenAI models for generation and reasoning
+planai --llm-provider openai --llm-model gpt-6-luna --llm-reason-model gpt-6.1-terra \
   optimize-prompt ...
 
 # Use Claude for optimization
-planai --llm-provider anthropic --llm-model claude-3-opus --llm-reason-model claude-3-opus \
+planai --llm-provider anthropic --llm-model claude-opus-5-6 --llm-reason-model claude-opus-5-6 \
   optimize-prompt ...
 ```
 
@@ -298,10 +298,10 @@ class ReviewSentiment(Task):
     key_phrases: List[str]
 
 class SentimentAnalyzer(LLMTaskWorker):
-    prompt = "Analyze the sentiment of this review"
+    prompt: str = "Analyze the sentiment of this review"
     llm_input_type: Type[Task] = ReviewText
     output_types: List[Type[Task]] = [ReviewSentiment]
-    debug_mode = True
+    debug_mode: bool = True
 
 # Collect data (run your normal workflow)
 # ...
@@ -310,7 +310,7 @@ class SentimentAnalyzer(LLMTaskWorker):
 ```
 
 ```bash
-planai --llm-provider openai --llm-model gpt-4o-mini --llm-reason-model gpt-4 \
+planai --llm-provider openai --llm-model gpt-6-luna --llm-reason-model gpt-6.1-terra \
   optimize-prompt \
   --python-file sentiment_worker.py \
   --class-name SentimentAnalyzer \
@@ -349,7 +349,7 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
-          planai --llm-provider openai --llm-model gpt-4o-mini \
+          planai --llm-provider openai --llm-model gpt-6-luna --llm-reason-model gpt-6.1-terra \
             optimize-prompt \
             --python-file src/workers.py \
             --class-name AnalysisWorker \

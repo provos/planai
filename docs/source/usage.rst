@@ -63,13 +63,13 @@ PlanAI allows you to easily integrate AI capabilities into your workflow using L
     from planai import LLMTaskWorker, llm_from_config
 
     class AIAnalyzer(LLMTaskWorker):
-        prompt="Analyze the processed data and provide insights."
+        prompt: str = "Analyze the processed data and provide insights."
         llm_input_type: Type[Task] = ProcessedData
-        output_types = [AnalysisResult]
+        output_types: List[Type[Task]] = [AnalysisResult]
 
 
     # Initialize LLM
-    llm = llm_from_config(provider="openai", model_name="gpt-4")
+    llm = llm_from_config(provider="openai", model_name="gpt-6-luna")
 
     # Add to workflow
     ai_analyzer = AIAnalyzer(
@@ -77,6 +77,12 @@ PlanAI allows you to easily integrate AI capabilities into your workflow using L
     )
     graph.add_worker(ai_analyzer)
     graph.set_dependency(processor, ai_analyzer)
+
+``llm_from_config`` supports the ``openai``, ``anthropic``, ``gemini``, ``openrouter``,
+``ollama`` and ``remote_ollama`` providers. The four hosted providers accept an ``effort``
+argument that controls how much the model reasons. If the provider fails or rejects a
+request, the task is retried up to the worker's ``num_retries`` times and then recorded as
+failed; nothing is published downstream.
 
 Monitoring Dashboard
 --------------------
@@ -229,14 +235,14 @@ escape the directory are rejected.
     from planai import Graph, WorkspaceLLMTaskWorker, WorkspaceTask, llm_from_config
 
     class CodeReviewer(WorkspaceLLMTaskWorker):
-        prompt = "Review the code in this repository and write your findings to review.md."
-        output_types = [ReviewResult]
+        prompt: str = "Review the code in this repository and write your findings to review.md."
+        output_types: List[Type[Task]] = [ReviewResult]
 
         def expected_output_files(self, task):
             # a cache hit whose files are missing (e.g. a fresh checkout) is re-executed
             return ["review.md"]
 
-    llm = llm_from_config(provider="openai", model_name="gpt-4o")
+    llm = llm_from_config(provider="openai", model_name="gpt-6.1-terra")
     reviewer = CodeReviewer(llm=llm, max_tool_rounds=40)
 
     graph = Graph(name="Review Workflow")

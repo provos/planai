@@ -49,13 +49,13 @@ class DataProcessor(TaskWorker):
 
 # Add AI analysis with an LLM
 class AIAnalyzer(LLMTaskWorker):
-    prompt = "Analyze the data and provide insights"
+    prompt: str = "Analyze the data and provide insights"
     output_types: List[Type[Task]] = [AnalysisResult]
 
 # Create and run the workflow
 graph = Graph(name="Analysis Pipeline")
 processor = DataProcessor()
-analyzer = AIAnalyzer(llm=llm_from_config("openai", "gpt-4"))
+analyzer = AIAnalyzer(llm=llm_from_config("openai", "gpt-6-luna"))
 
 graph.add_workers(processor, analyzer)
 graph.set_dependency(processor, analyzer)

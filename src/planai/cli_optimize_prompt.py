@@ -80,6 +80,9 @@ from .cli_utils import (
     load_module_from_file,
 )
 
+# includes the tokens a reasoning model spends before answering
+DEFAULT_LLM_OPT_MAX_TOKENS = 16384
+
 # models
 
 
@@ -582,7 +585,9 @@ def optimize_prompt(
                 num_iterations = config.get("num_iterations", 3)
                 llm_opt_provider = config.get("llm_opt_provider")
                 llm_opt_model = config.get("llm_opt_model")
-                llm_opt_max_tokens = config.get("llm_opt_max_tokens", 4096)
+                llm_opt_max_tokens = config.get(
+                    "llm_opt_max_tokens", DEFAULT_LLM_OPT_MAX_TOKENS
+                )
                 output_dir = config.get("output_dir", ".")
 
                 missing_fields = []
@@ -618,7 +623,7 @@ def optimize_prompt(
         num_iterations = args.num_iterations
         llm_opt_model = args.llm_opt_model
         llm_opt_provider = args.llm_opt_provider
-        llm_opt_max_tokens = 4096
+        llm_opt_max_tokens = DEFAULT_LLM_OPT_MAX_TOKENS
         output_dir = args.output_dir if args.output_dir else "."
 
     # Write out configuration if requested

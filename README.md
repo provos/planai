@@ -95,7 +95,7 @@ class AIAnalyzer(LLMTaskWorker):
 graph = Graph(name="Data Analysis Workflow")
 data_processor = CustomDataProcessor()
 ai_analyzer = AIAnalyzer(
-   llm=llm_from_config(provider="openai", model_name="gpt-4"))
+   llm=llm_from_config(provider="openai", model_name="gpt-6-luna"))
 
 graph.add_workers(data_processor, ai_analyzer)
 graph.set_dependency(data_processor, ai_analyzer)

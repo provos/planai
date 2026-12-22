@@ -18,7 +18,7 @@ To use the optimize-prompt tool, ensure you have generated debug logs with real 
 
 .. code-block:: bash
 
-   planai --llm-provider openai --llm-model gpt-4o-mini --llm-reason-model gpt-4 optimize-prompt --python-file your_app.py --class-name YourLLMTaskWorker --search-path . --debug-log debug/YourLLMTaskWorker.json --goal-prompt "Your optimization goal here"
+   planai --llm-provider openai --llm-model gpt-6-luna --llm-reason-model gpt-6.1-terra optimize-prompt --python-file your_app.py --class-name YourLLMTaskWorker --search-path . --debug-log debug/YourLLMTaskWorker.json --goal-prompt "Your optimization goal here"
 
 The tool will generate optimized prompts as text files along with corresponding JSON files containing metadata about the improvements.
 

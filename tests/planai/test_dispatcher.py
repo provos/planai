@@ -414,6 +414,85 @@ class TestDispatcher(unittest.TestCase):
             # Verify that the request was removed
             self.assertEqual(len(self.dispatcher.user_pending_requests), 0)
 
+    def _dispatch_next(self):
+        """Dispatches a queued task and returns a function that ends the attempt."""
+        with patch.object(self.dispatcher, "_execute_task"):
+            self.assertTrue(self.dispatcher._dispatch_once())
+        future = self.dispatcher._thread_pool.tasks[-1]
+        callback = future.add_done_callback.call_args[0][0]
+
+        def finish(error=None):
+            future.result.side_effect = error
+            callback(future)
+
+        return finish
+
+    def _start_attempts(self, count: int):
+        """Returns a worker and one function per task to end its first attempt."""
+        worker = DummyTaskWorkerSimple(num_retries=1)
+        worker._graph = self.graph
+        for i in range(count):
+            self.dispatcher.add_work(worker, DummyTask(data=f"test-{i}"))
+        return worker, *[self._dispatch_next() for _ in range(count)]
+
+    def _assert_idle(self, worker: TaskWorker, completed: int):
+        self.assertTrue(self.dispatcher.task_completion_event.is_set())
+        self.assertEqual(self.dispatcher.total_completed_tasks, completed)
+        self.assertEqual(self.dispatcher.active_tasks, 0)
+        stats = self.dispatcher.worker_stats[worker.name].get_statistics()
+        self.assertEqual((stats["queued"], stats["active"]), (0, 0))
+
+    def test_retry_is_not_lost_when_other_task_finishes_before_requeue(self):
+        worker, finish_failing, finish_other = self._start_attempts(2)
+
+        add_to_queue = self.dispatcher._add_to_queue
+
+        def other_finishes_first(*args):
+            finish_other()
+            add_to_queue(*args)
+
+        with patch.object(
+            self.dispatcher, "_add_to_queue", side_effect=other_finishes_first
+        ):
+            finish_failing(ValueError("Simulated failure"))
+        self.assertFalse(self.dispatcher.task_completion_event.is_set())
+
+        self._dispatch_next()()
+        self._assert_idle(worker, completed=2)
+
+    def test_retry_is_not_lost_when_other_task_finishes_during_dispatch(self):
+        worker, finish_failing, finish_other = self._start_attempts(2)
+        finish_failing(ValueError("Simulated failure"))
+
+        # called after the retry was dequeued and before it is submitted
+        def other_finishes_first(*args):
+            finish_other()
+            return False
+
+        with patch.object(
+            self.dispatcher, "_is_provenance_aborted", side_effect=other_finishes_first
+        ):
+            finish_retry = self._dispatch_next()
+        self.assertFalse(self.dispatcher.task_completion_event.is_set())
+
+        finish_retry()
+        self._assert_idle(worker, completed=2)
+
+    def test_retry_finishing_before_failed_attempt_is_released(self):
+        worker, finish_failing = self._start_attempts(1)
+
+        add_to_queue = self.dispatcher._add_to_queue
+
+        def retry_finishes_immediately(*args):
+            add_to_queue(*args)
+            self._dispatch_next()()
+
+        with patch.object(
+            self.dispatcher, "_add_to_queue", side_effect=retry_finishes_immediately
+        ):
+            finish_failing(ValueError("Simulated failure"))
+        self._assert_idle(worker, completed=1)
+
 
 class TestDispatcherThreading(unittest.TestCase):
     def setUp(self):
@@ -921,6 +1000,40 @@ class TestDispatcherConcurrent(unittest.TestCase):
 
 
 class TestDispatcherAbort(unittest.TestCase):
+    def test_abort_in_flight_task_that_fails_with_retries_left(self):
+        started = Event()
+        release = Event()
+
+        class FailingWorker(TaskWorker):
+            def consume_work(self, task: DummyTask):
+                started.set()
+                release.wait(timeout=10)
+                raise ValueError("Simulated failure")
+
+        graph = Graph(name="TestAbortRetryGraph")
+        worker = FailingWorker(num_retries=2)
+        graph.add_workers(worker)
+        graph.set_entry(worker)
+        graph.prepare(display_terminal=False)
+        dispatcher = graph.get_dispatcher()
+
+        provenance = graph.add_work(worker, DummyTask(data="test"))
+        self.assertTrue(started.wait(timeout=10))
+        self.assertTrue(graph.abort_work(provenance))
+        release.set()
+
+        # graph.run() blocks on this event
+        completed = dispatcher.task_completion_event.wait(timeout=10)
+        graph.shutdown(timeout=10)
+
+        self.assertTrue(completed, "Aborting the retry did not complete the graph")
+        self.assertEqual(dispatcher.task_id_counter, 1, "The retry was executed")
+        self.assertEqual(dispatcher.active_tasks, 0)
+        self.assertEqual(dispatcher.get_queued_tasks(), [])
+        self.assertEqual(graph._provenance_tracker.provenance, {})
+        stats = dispatcher.worker_stats[worker.name].get_statistics()
+        self.assertEqual((stats["queued"], stats["active"]), (0, 0))
+
     def test_abort_work(self):
         class InputTask(Task):
             data: str

@@ -33,10 +33,10 @@ Configure the LLM provider for commands that use AI:
 
 ```bash
 # Specify provider and model
-planai --llm-provider openai --llm-model gpt-4 <command>
+planai --llm-provider openai --llm-model gpt-6-luna <command>
 
 # Use different model for reasoning tasks
-planai --llm-provider openai --llm-model gpt-4 --llm-reason-model gpt-4 <command>
+planai --llm-provider openai --llm-model gpt-6-luna --llm-reason-model gpt-6.1-terra <command>
 
 # Use local Ollama models
 planai --llm-provider ollama --llm-model llama2 <command>
@@ -44,11 +44,9 @@ planai --llm-provider ollama --llm-model llama2 <command>
 
 ### Environment Variables
 
-Set defaults using environment variables:
+Provide the API key of your LLM provider in the environment:
 
 ```bash
-export PLANAI_LLM_PROVIDER=openai
-export PLANAI_LLM_MODEL=gpt-4
 export OPENAI_API_KEY=your-api-key
 ```
 
@@ -76,7 +74,7 @@ Options:
 Automatically optimize prompts using AI and production data:
 
 ```bash
-planai --llm-provider openai --llm-model gpt-4o-mini --llm-reason-model gpt-4 \
+planai --llm-provider openai --llm-model gpt-6-luna --llm-reason-model gpt-6.1-terra \
   optimize-prompt \
   --python-file app.py \
   --class-name MyLLMWorker \
@@ -156,7 +154,7 @@ class MyWorker(LLMTaskWorker):
 3. Optimize the prompt:
 
 ```bash
-planai --llm-provider openai --llm-model gpt-4o-mini \
+planai --llm-provider openai --llm-model gpt-6-luna --llm-reason-model gpt-6.1-terra \
   optimize-prompt \
   --python-file my_worker.py \
   --class-name MyWorker \

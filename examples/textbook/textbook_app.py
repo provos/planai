@@ -579,8 +579,8 @@ def main():
     graph = Graph(name="Textbook Analysis")
 
     # Initialize workers
-    fast_llm = llm_from_config(provider="openai", model_name="gpt-4o-mini")
-    reasoning_llm = llm_from_config(provider="openai", model_name="gpt-4o-2024-08-06")
+    fast_llm = llm_from_config(provider="openai", model_name="gpt-6-luna")
+    reasoning_llm = llm_from_config(provider="openai", model_name="gpt-6.1-terra")
 
     clean_text_worker = CleanText(llm=fast_llm)
     interesting_worker = InterestingText(llm=fast_llm)

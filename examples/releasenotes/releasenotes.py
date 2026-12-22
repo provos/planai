@@ -205,7 +205,7 @@ def main():
         default=None,
     )
     parser.add_argument("--provider", default="openai", help="LLM provider")
-    parser.add_argument("--model", default="gpt-4", help="LLM model name")
+    parser.add_argument("--model", default="gpt-6-luna", help="LLM model name")
     parser.add_argument("--repo", default=".", help="Path to git repository")
     parser.add_argument("--ollama-host", default="localhost:11434", help="Ollama host")
     args = parser.parse_args()

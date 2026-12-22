@@ -125,18 +125,18 @@ class TextPreprocessor(TaskWorker):
         ))
 
 class SentimentAnalyzer(LLMTaskWorker):
-    prompt = "Analyze the sentiment of this text"
-    llm_input_type = PreprocessedText
+    prompt: str = "Analyze the sentiment of this text"
+    llm_input_type: Type[Task] = PreprocessedText
     output_types: List[Type[Task]] = [SentimentResult]
 
 class TopicExtractor(LLMTaskWorker):
-    prompt = "Extract 3-5 key topics from this text"
-    llm_input_type = PreprocessedText
+    prompt: str = "Extract 3-5 key topics from this text"
+    llm_input_type: Type[Task] = PreprocessedText
     output_types: List[Type[Task]] = [TopicsResult]
 
 class Summarizer(LLMTaskWorker):
-    prompt = "Provide a concise summary"
-    llm_input_type = PreprocessedText
+    prompt: str = "Provide a concise summary"
+    llm_input_type: Type[Task] = PreprocessedText
     output_types: List[Type[Task]] = [SummaryResult]
 
 class ResultAggregator(JoinedTaskWorker):
@@ -199,7 +199,7 @@ main_graph = Graph(name="DocumentProcessor")
 
 # Initialize components
 doc_loader = DocumentLoader()
-llm = llm_from_config("openai", "gpt-4")
+llm = llm_from_config("openai", "gpt-6-luna")
 
 # Create and wrap the subgraph
 analysis_subgraph = create_text_analysis_subgraph(llm)

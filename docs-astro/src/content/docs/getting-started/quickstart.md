@@ -98,7 +98,7 @@ processor = DataProcessor()
 analyzer = AIAnalyzer(
     llm=llm_from_config(
         provider="openai",
-        model_name="gpt-4o",
+        model_name="gpt-6.1-terra",
     )
 )
 result_printer = ResultPrinter()
@@ -217,7 +217,7 @@ class CachedAnalyzer(CachedLLMTaskWorker):
 
 # The cached analyzer will automatically cache LLM responses
 cached_analyzer = CachedAnalyzer(
-    llm=llm_from_config("openai", "gpt-4"),
+    llm=llm_from_config("openai", "gpt-6-luna"),
     cache_dir="./cache"  # Optional: specify cache location
 )
 ```
