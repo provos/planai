@@ -1,6 +1,7 @@
 import threading
 import time
 import unittest
+from queue import Queue
 from typing import List, Type
 from unittest.mock import Mock
 
@@ -434,6 +435,38 @@ class TestGraphTask(unittest.TestCase):
         # Main graph: 1 (MainWorker) + 2 (GraphTask) + (12 + 2) (TrackingWorker)
         # Subgraph: 2 (BranchingWorker) + 2 (MultiOutputWorker) + 6 (AdapterSinkWorker) + 2 (Notify)
         self.assertEqual(dispatcher.total_completed_tasks, 27)
+
+    def test_subgraph_work_before_execute(self):
+        # Work can be added as soon as the graph is prepared. It may reach the
+        # subgraph before execute() initializes the workers.
+        received = Queue()
+
+        class Collector(TaskWorker):
+            output_types: List[Type[Task]] = []
+
+            def consume_work(self, task: SubGraphTask):
+                received.put(task.data)
+
+        subgraph = Graph(name="SubGraph")
+        handler = SubGraphHandler()
+        subgraph.add_workers(handler)
+        graph_task = SubGraphWorker(
+            graph=subgraph, entry_worker=handler, exit_worker=handler
+        )
+
+        graph = Graph(name="MainGraph")
+        collector = Collector()
+        graph.add_workers(graph_task, collector)
+        graph.set_dependency(graph_task, collector)
+        graph.prepare(display_terminal=False)
+        graph.set_entry(graph_task)
+
+        graph.add_work(graph_task, SubGraphTask(data="early"))
+        try:
+            self.assertEqual(received.get(timeout=10), "early")
+        finally:
+            graph.execute([])
+        self.assertEqual(len(graph.get_dispatcher().failed_tasks), 0)
 
     def test_abort_subgraph_propagation(self):
         # The first worker in the subgraph blocks, so that we abort when all of

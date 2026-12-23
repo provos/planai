@@ -95,11 +95,18 @@ class SubGraphWorkerInternal(TaskWorker):
         return self.entry_worker.get_task_classes()
 
     def init(self):
+        self._install_dispatcher()
+
+    def _install_dispatcher(self):
         # we need to install the graph dispatcher into the sub-graph
         assert self._graph is not None
         self.graph._dispatcher = self._graph._dispatcher
 
     def consume_work(self, task: Task):
+        # Work that was added after prepare() can get here before execute() has
+        # called init()
+        self._install_dispatcher()
+
         new_task = task.copy_public()
 
         # save the task provenance
