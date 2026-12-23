@@ -108,6 +108,22 @@ class TestProvenanceTracker(unittest.TestCase):
             mock_metadata, (("Task1", 1),), None, None, "Task removed"
         )
 
+    def test_raising_callback_does_not_prevent_removal(self):
+        prefix = (("Task1", 1),)
+        task = DummyTask(data="test")
+        task._provenance = list(prefix)
+        callback = Mock(side_effect=RuntimeError("Error in user code"))
+        self.provenance_tracker.add_state(prefix, callback=callback)
+        self.provenance_tracker._add_provenance(task)
+
+        with self.assertLogs(level="ERROR") as logs:
+            self.provenance_tracker._remove_provenance(task, DummyTaskWorkerSimple())
+
+        callback.assert_called_once_with({}, prefix, None, None, "Task removed")
+        self.assertIn("Error in user code", logs.output[0])
+        self.assertEqual(self.provenance_tracker.provenance, {})
+        self.assertEqual(self.provenance_tracker.task_state, {})
+
     def test_get_prefix_by_type(self):
         # Create a task with a multi-worker provenance chain
         task = DummyTask(data="test")

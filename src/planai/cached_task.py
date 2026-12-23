@@ -43,6 +43,7 @@ class CachedTaskWorker(TaskWorker):
         with self.work_buffer_context(task):
             self.pre_consume_work(task)
 
+            self._local.skip_cache = False
             cache_key = self._get_cache_key(task)
             # remember the lookup key for the duration of this task so that hooks
             # running inside consume_work (e.g. get_cache_salt) do not recompute it
@@ -76,19 +77,32 @@ class CachedTaskWorker(TaskWorker):
         else:
             logging.info("Cache miss for %s with key: %s", self.name, cache_key)
             self.consume_work(task)
-            input_task, outputs = self._local.ctx.get_input_and_outputs()
-            # strip private fields from outputs
-            outputs = [
-                [consumer.name, task.copy_public()] for consumer, task in outputs
-            ]
-            # The key is deliberately computed again inside _set_cache, after
-            # consume_work: extra_cache_key() may depend on state the worker just
-            # changed (e.g. files it edits in place), and the entry must be found
-            # by a later run that sees that state, which is exactly when replaying
-            # the outputs without re-running is valid.
-            self._set_cache(input_task, outputs)
+            if self._local.skip_cache:
+                logging.info(
+                    "Worker %s is not caching results for key: %s", self.name, cache_key
+                )
+            else:
+                input_task, outputs = self._local.ctx.get_input_and_outputs()
+                # strip private fields from outputs
+                outputs = [
+                    [consumer.name, task.copy_public()] for consumer, task in outputs
+                ]
+                # The key is deliberately computed again inside _set_cache, after
+                # consume_work: extra_cache_key() may depend on state the worker just
+                # changed (e.g. files it edits in place), and the entry must be found
+                # by a later run that sees that state, which is exactly when replaying
+                # the outputs without re-running is valid.
+                self._set_cache(input_task, outputs)
 
         self.post_consume_work(task)
+
+    def _skip_cache(self):
+        """
+        Do not cache the results of the task being consumed on this thread. Used when
+        its outputs, or the lack of them, are due to a failure that a later run may
+        not see. A task that publishes nothing is otherwise cached like any other.
+        """
+        self._local.skip_cache = True
 
     def _lookup_cache_key(self, task: Task) -> str:
         """

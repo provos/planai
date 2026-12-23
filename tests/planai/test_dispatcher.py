@@ -493,6 +493,54 @@ class TestDispatcher(unittest.TestCase):
             finish_failing(ValueError("Simulated failure"))
         self._assert_idle(worker, completed=1)
 
+    def test_raising_status_callback_of_aborted_task_does_not_stop_dispatch(self):
+        worker = DummyTaskWorkerSimple()
+        worker._graph = self.graph
+        task = DummyTask(data="aborted")
+        task._provenance = [("InitialTaskWorker", 1)]
+        callback = Mock(side_effect=RuntimeError("Error in user code"))
+        self.graph._provenance_tracker.add_state(task.prefix(1), callback=callback)
+        self.dispatcher.add_work(worker, task)
+        self.dispatcher.abort_work(self.graph, task.prefix(1))
+
+        # this is what the dispatcher thread calls; an exception would end it
+        self.assertTrue(self.dispatcher._dispatch_once())
+        callback.assert_called_once()
+        self._assert_idle(worker, completed=0)
+
+    def test_completion_is_signaled_under_lock(self):
+        # Otherwise, it could be signaled after a later reset_completion()
+        lock_was_free = []
+
+        def try_lock():
+            acquired = self.dispatcher.task_lock.acquire(blocking=False)
+            if acquired:
+                self.dispatcher.task_lock.release()
+            lock_was_free.append(acquired)
+
+        def check_lock():
+            thread = threading.Thread(target=try_lock)
+            thread.start()
+            thread.join()
+
+        _, finish = self._start_attempts(1)
+        with patch.object(
+            self.dispatcher.task_completion_event, "set", side_effect=check_lock
+        ):
+            finish()
+        self.assertEqual(lock_was_free, [False])
+
+    def test_start_after_stop(self):
+        self.dispatcher.start()
+        self.dispatcher.task_completion_event.set()
+        self.dispatcher.stop(timeout=10)
+        self.assertIsNone(self.dispatcher._dispatch_thread)
+
+        self.dispatcher.start()
+        self.assertFalse(self.dispatcher.stop_event.is_set())
+        self.assertFalse(self.dispatcher.task_completion_event.is_set())
+        self.dispatcher.stop(timeout=10)
+
 
 class TestDispatcherThreading(unittest.TestCase):
     def setUp(self):

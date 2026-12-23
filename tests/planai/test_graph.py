@@ -3,7 +3,11 @@ import threading
 import time
 import unittest
 from typing import Dict, List, Optional, Type
+from unittest.mock import patch
 
+from pydantic import PrivateAttr
+
+from planai.dispatcher import Dispatcher
 from planai.graph import Graph
 from planai.provenance import ProvenanceChain
 from planai.task import Task, TaskWorker
@@ -560,6 +564,162 @@ class TestGraph(unittest.TestCase):
         self.assertEqual(len(Child2Worker.received_tasks), 1)
         self.assertEqual(Child1Worker.received_tasks[0], "initial-to-child1")
         self.assertEqual(Child2Worker.received_tasks[0], "initial-to-child2")
+
+
+class RecordingWorker(TaskWorker):
+    """Remembers what it consumed. Fails on tasks with the data "fail"."""
+
+    _consumed: List[str] = PrivateAttr(default_factory=list)
+
+    def consume_work(self, task: DummyTask):
+        with self.lock:
+            self._consumed.append(task.data)
+        if task.data == "fail":
+            raise ValueError("Simulated failure")
+
+
+class TestGraphCompletion(unittest.TestCase):
+    """The graph completes when all work is done - not earlier and not never."""
+
+    def setUp(self):
+        self.graph = Graph(name="Test Graph")
+        self.worker = RecordingWorker()
+        self.graph.add_worker(self.worker)
+
+    def _run_to_completion(self, func, *args, **kwargs):
+        """Calls func on another thread, so that a hang fails the test."""
+        errors = []
+
+        def target():
+            try:
+                func(*args, **kwargs)
+            except Exception as e:
+                errors.append(e)
+
+        thread = threading.Thread(target=target, daemon=True)
+        thread.start()
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive(), "The graph did not complete")
+        if errors:
+            raise errors[0]
+
+    def _finish_each_task_when_added(self, graph: Graph) -> List[bool]:
+        """Makes adding work to the graph wait until that work is finished.
+
+        Returns:
+            List[bool]: For each added task, whether the dispatcher considered all
+                work to be completed at the time. If so, the task can get lost.
+        """
+        finished = threading.Event()
+        completed_when_added = []
+        task_completed = Dispatcher._task_completed
+        add_work = Graph._add_work
+
+        def signal_finished(*args):
+            task_completed(*args)
+            finished.set()
+
+        def add_and_wait(self, *args, **kwargs):
+            completed_when_added.append(self._dispatcher.task_completion_event.is_set())
+            finished.clear()
+            provenance = add_work(self, *args, **kwargs)
+            if not finished.wait(timeout=10):
+                raise TimeoutError("The task was not executed")
+            return provenance
+
+        for patcher in (
+            patch.object(Dispatcher, "_task_completed", signal_finished),
+            patch.object(Graph, "_add_work", add_and_wait),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return completed_when_added
+
+    def _tasks(self, *data: str):
+        return [(self.worker, DummyTask(data=d)) for d in data]
+
+    def test_initial_tasks_finishing_early_do_not_complete_graph(self):
+        completed_when_added = self._finish_each_task_when_added(self.graph)
+        self._run_to_completion(
+            self.graph.run, self._tasks("a", "b", "c"), display_terminal=False
+        )
+        self.assertEqual(completed_when_added, [False] * 3)
+        self.assertEqual(self.worker._consumed, ["a", "b", "c"])
+
+    def test_work_finishing_before_execute_does_not_complete_graph(self):
+        completed_when_added = self._finish_each_task_when_added(self.graph)
+        self.graph.prepare(display_terminal=False)
+        self.graph.set_entry(self.worker)
+        self.graph.add_work(self.worker, DummyTask(data="a"))
+        self.assertTrue(self.graph.get_dispatcher().task_completion_event.is_set())
+
+        self._run_to_completion(self.graph.execute, self._tasks("b"))
+        self.assertEqual(completed_when_added, [False] * 2)
+        self.assertEqual(self.worker._consumed, ["a", "b"])
+
+    def test_run_without_initial_tasks(self):
+        self._run_to_completion(self.graph.run, [], display_terminal=False)
+        self.assertEqual(self.graph.get_dispatcher().active_tasks, 0)
+
+    def test_invalid_initial_task_releases_hold(self):
+        with self.assertRaises(TypeError):
+            self.graph.run(
+                [(self.worker, AnotherDummyTask(data="a"))], display_terminal=False
+            )
+        self.assertEqual(self.graph.get_dispatcher().active_tasks, 0)
+        self.graph.shutdown()
+
+    def test_run_twice(self):
+        completed_when_added = self._finish_each_task_when_added(self.graph)
+        for data in ("a", "b"):
+            self._run_to_completion(
+                self.graph.run, self._tasks(data), display_terminal=False
+            )
+        self.assertEqual(completed_when_added, [False] * 2)
+        self.assertEqual(self.worker._consumed, ["a", "b"])
+
+    def test_run_twice_with_registered_dispatcher(self):
+        # here, the dispatcher keeps running between the runs
+        owner = Graph(name="Owner")
+        owner.prepare(display_terminal=False)
+        self.addCleanup(owner.shutdown)
+        self.graph.register_dispatcher(owner.get_dispatcher())
+
+        completed_when_added = self._finish_each_task_when_added(self.graph)
+        for data in ("a", "b"):
+            self._run_to_completion(
+                self.graph.run, self._tasks(data), display_terminal=False
+            )
+        self.assertEqual(completed_when_added, [False] * 2)
+        self.assertEqual(self.worker._consumed, ["a", "b"])
+
+    def test_run_after_shutdown_returns(self):
+        self.graph.prepare(display_terminal=False)
+        self.graph.shutdown()
+        self._run_to_completion(
+            self.graph.run, self._tasks("a"), display_terminal=False
+        )
+
+    def test_raising_status_callback_does_not_hang_graph(self):
+        messages = []
+
+        def callback(metadata, provenance, worker, task, message, object=None):
+            messages.append(message)
+            raise RuntimeError("Error in user code")
+
+        self.graph.prepare(display_terminal=False)
+        self.graph.set_entry(self.worker)
+        for data in ("ok", "fail"):
+            self.graph.add_work(
+                self.worker, DummyTask(data=data), status_callback=callback
+            )
+        self._run_to_completion(self.graph.execute, [])
+
+        self.assertEqual(messages, ["Task removed"] * 2)
+        self.assertCountEqual(self.worker._consumed, ["ok", "fail"])
+        self.assertEqual(self.graph.get_dispatcher().active_tasks, 0)
+        self.assertEqual(self.graph._provenance_tracker.task_state, {})
+        self.assertEqual(self.graph._provenance_tracker.provenance, {})
 
 
 class TestUserRequestCallback(unittest.TestCase):

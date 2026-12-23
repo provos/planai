@@ -160,13 +160,22 @@ class ProvenanceTracker:
                         prefix,
                     )
                     # this can be an indication to the user that the task may have failed
-                    self.task_state[prefix]["callback"](
-                        self.task_state[prefix]["metadata"],
-                        prefix,
-                        None,
-                        None,
-                        "Task removed",
-                    )
+                    try:
+                        self.task_state[prefix]["callback"](
+                            self.task_state[prefix]["metadata"],
+                            prefix,
+                            None,
+                            None,
+                            "Task removed",
+                        )
+                    except Exception as e:
+                        # We are called while the dispatcher does its accounting.
+                        # An error in user code must not keep it from finishing.
+                        logging.exception(
+                            "Status callback for removal of %s failed with exception: %s",
+                            prefix,
+                            e,
+                        )
                 del self.task_state[prefix]
 
     def _generate_prefixes(self, task: Task) -> Generator[Tuple, None, None]:

@@ -516,12 +516,23 @@ class Graph(BaseModel):
         # let the workers know that we are about to start
         self.init_workers()
 
-        for worker, task in initial_tasks:
-            success, error = worker.validate_task(type(task), worker)
-            if not success:
-                raise error
+        assert self._dispatcher is not None
+        # Without the hold, the first tasks could finish before the next one is
+        # added, which would complete the graph and drop the remaining tasks.
+        # Releasing it also signals completion if there was nothing to do.
+        self._dispatcher.create_work_hold()
+        try:
+            # work that finished before now must not complete this execution
+            self._dispatcher.reset_completion()
 
-            self._add_work(worker, task)
+            for worker, task in initial_tasks:
+                success, error = worker.validate_task(type(task), worker)
+                if not success:
+                    raise error
+
+                self._add_work(worker, task)
+        finally:
+            self._dispatcher.release_work_hold()
 
         # Wait for all tasks to complete
         logging.info("Graph %s started - waiting for completion", self.name)

@@ -486,6 +486,20 @@ class Dispatcher:
             if self._num_active_tasks == 0 and self._check_all_tasks_completed():
                 self.task_completion_event.set()
 
+    def reset_completion(self):
+        """Forget that earlier work completed, unless we are shutting down."""
+        with self.task_lock:
+            if not self._shutdown_initiated:
+                self.task_completion_event.clear()
+
+    def _finish_active_task(self, worker: TaskWorker):
+        """Decrement the active tasks and signal completion if no work remains."""
+        # Signal under the lock, so that a completion that was determined before
+        # a call to reset_completion() can't be signaled after it.
+        with self.task_lock:
+            if self.decrement_active_tasks(worker):
+                self.task_completion_event.set()
+
     def _task_completed(self, worker: TaskWorker, task: Optional[Task], future):
         success: bool = False
         error_message: str = ""
@@ -540,8 +554,7 @@ class Dispatcher:
                             # that the graph can't complete without the retry. The
                             # retry may even finish before we get to the decrement.
                             self._add_to_queue(worker, task)
-                            if self.decrement_active_tasks(worker):
-                                self.task_completion_event.set()
+                            self._finish_active_task(worker)
                             return
 
                 with self.task_lock:
@@ -566,8 +579,7 @@ class Dispatcher:
             if task:
                 worker._graph._provenance_tracker._remove_provenance(task, worker)
 
-            if self.decrement_active_tasks(worker):
-                self.task_completion_event.set()
+            self._finish_active_task(worker)
 
     def abort_work(self, graph: "Graph", ProvenanceChain: List[Tuple[str, str]]):
         with self.task_lock:
@@ -692,8 +704,9 @@ class Dispatcher:
 
     def initiate_shutdown(self):
         """Initiates a graceful shutdown of the dispatcher."""
-        self._shutdown_initiated = True
-        self.task_completion_event.set()
+        with self.task_lock:
+            self._shutdown_initiated = True
+            self.task_completion_event.set()
         logging.info("Dispatcher shutdown initiated")
 
     def start(self):
@@ -701,6 +714,9 @@ class Dispatcher:
         if self._thread_pool is None:
             self._thread_pool = ThreadPoolExecutor()
         if self._dispatch_thread is None:
+            # both are still set if the dispatcher ran before
+            self.stop_event.clear()
+            self.reset_completion()
             self._dispatch_thread = threading.Thread(target=self.dispatch)
             self._dispatch_thread.daemon = True
             self._dispatch_thread.start()
