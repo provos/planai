@@ -436,6 +436,10 @@ class TestGraphTask(unittest.TestCase):
         self.assertEqual(dispatcher.total_completed_tasks, 27)
 
     def test_abort_subgraph_propagation(self):
+        # The first worker in the subgraph blocks, so that we abort when all of
+        # its tasks are in flight and nothing was passed to the second worker.
+        all_started = threading.Barrier(4 + 1)
+        aborted = threading.Event()
 
         class InputTask(Task):
             data: str
@@ -447,7 +451,6 @@ class TestGraphTask(unittest.TestCase):
             output_types: List[Type[Task]] = [OutputTask]
 
             def consume_work(self, task: InputTask):
-                time.sleep(0.1)  # Simulate work
                 for i in range(2):
                     output = OutputTask(data=f"{task.data}-{i}")
                     self.publish_work(output, input_task=task)
@@ -456,7 +459,8 @@ class TestGraphTask(unittest.TestCase):
             output_types: List[Type[Task]] = [OutputTask]
 
             def consume_work(self, task: OutputTask):
-                time.sleep(0.5)  # Simulate work
+                all_started.wait(timeout=10)
+                aborted.wait(timeout=10)
                 for i in range(2):
                     output = OutputTask(data=f"{task.data}-inner1-{i}")
                     self.publish_work(output, input_task=task)
@@ -465,7 +469,6 @@ class TestGraphTask(unittest.TestCase):
             output_types: List[Type[Task]] = [OutputTask]
 
             def consume_work(self, task: OutputTask):
-                time.sleep(0.4)  # Simulate work
                 for i in range(2):
                     output = OutputTask(data=f"{task.data}-inner2-{i}")
                     self.publish_work(output, input_task=task)
@@ -488,7 +491,7 @@ class TestGraphTask(unittest.TestCase):
 
         graph.add_workers(first_worker, graph_task)
         graph.set_dependency(first_worker, graph_task).sink(OutputTask)
-        graph.set_max_parallel_tasks(TaskWorker, 3)
+        graph.set_max_parallel_tasks(TaskWorker, 4)
 
         # Create initial tasks
         task1 = InputTask(data="task1")
@@ -503,15 +506,17 @@ class TestGraphTask(unittest.TestCase):
         _ = graph.add_work(first_worker, task2)
 
         def abort_thread():
-            time.sleep(0.4)  # Let some tasks start processing
+            all_started.wait(timeout=10)
             graph.abort_work(prov1)
+            aborted.set()
 
         # Start a thread to abort the work
         abort_thread = threading.Thread(target=abort_thread)
         abort_thread.start()
 
-        # Start execution and wait a bit
+        # Start execution and wait for completion
         graph.execute([])
+        abort_thread.join()
 
         # Verify results
         dispatcher = graph._dispatcher
@@ -522,28 +527,33 @@ class TestGraphTask(unittest.TestCase):
         # - SubGraphInnerFirst: 2 inputs -> 4 outputs
         # - SubGraphInnerSecond: 4 inputs -> 8 outputs
         # Total: 15 tasks (1 + 2 + 4 + 8)
-        max_aborted_tasks = 5  # We expect to catch the abort early in the chain
+        # In the main graph, only FirstWorker (1) and SubGraphWorker (2) ran for
+        # task1 before the abort.
+        expected_aborted_tasks = 3
 
         # Count tasks from aborted chain
         processed_aborted_count = 0
         processed_subgraph_count = 0
-        for _, completed_task in dispatcher.completed_tasks:
+        for worker, completed_task in dispatcher.completed_tasks:
             provenance = completed_task._provenance
-            if provenance[: len(prov1)] == list(prov1):
+            # The provenance of tasks in the subgraph starts with ids of its own,
+            # which can be the same as prov1 without being related to it.
+            if worker._graph is graph and provenance[: len(prov1)] == list(prov1):
                 processed_aborted_count += 1
             if len(provenance) > 1 and provenance[1][0] == "SubGraphInnerFirst":
                 processed_subgraph_count += 1
 
+        # Only for task2: SubGraphInnerSecond (4) and the sink of the subgraph (8)
         self.assertEqual(
             processed_subgraph_count,
             12,
-            f"Too many subgraph tasks were processed: {processed_subgraph_count}",
+            f"Unexpected number of subgraph tasks: {processed_subgraph_count}",
         )
 
-        self.assertLessEqual(
+        self.assertEqual(
             processed_aborted_count,
-            max_aborted_tasks,
-            f"Too many aborted tasks were processed: {processed_aborted_count}",
+            expected_aborted_tasks,
+            f"Unexpected number of aborted tasks: {processed_aborted_count}",
         )
 
         # Calculate tasks from task2's chain (same structure as task1)

@@ -82,17 +82,17 @@ Specialized caching for LLM operations with additional features:
 from planai import CachedLLMTaskWorker, llm_from_config
 
 class CachedAnalyzer(CachedLLMTaskWorker):
-    prompt = "Analyze this document and provide insights"
+    prompt: str = "Analyze this document and provide insights"
     llm_input_type: Type[Task] = Document
     output_types: List[Type[Task]] = [Analysis]
     
     # LLM-specific cache settings
-    cache_ttl = 86400  # Cache for 24 hours
-    include_model_in_key = True  # Include model name in cache key
+    cache_ttl: int = 86400  # Cache for 24 hours
+    include_model_in_key: bool = True  # Include model name in cache key
 
 # Usage
 analyzer = CachedAnalyzer(
-    llm=llm_from_config("openai", "gpt-4"),
+    llm=llm_from_config("openai", "gpt-6-luna"),
     cache_dir="./llm_cache"
 )
 ```

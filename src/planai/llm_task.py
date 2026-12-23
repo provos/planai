@@ -77,7 +77,10 @@ class LLMTaskWorker(BaseLLMTaskWorker):
     )
     temperature: Optional[float] = Field(
         default=None,
-        description="The temperature to use for the LLM. If not set, the LLM default is used",
+        description=(
+            "The temperature to use for the LLM. If not set, the LLM default is used. "
+            "Models that dropped the parameter (including all Claude models) ignore it."
+        ),
         le=1.0,
         ge=0.0,
     )
@@ -178,7 +181,12 @@ class LLMTaskWorker(BaseLLMTaskWorker):
         """
         return None
 
-    def _invoke_llm(self, task: Task):
+    def _invoke_llm(self, task: Task) -> Optional[Task]:
+        """Calls the LLM and hands its response to post_process().
+
+        Returns:
+            Optional[Task]: The response, or None if the LLM gave no valid answer.
+        """
         # allow subclasses to customize the prompt based on the input task
         task_prompt = self.format_prompt(task)
 
@@ -233,6 +241,7 @@ class LLMTaskWorker(BaseLLMTaskWorker):
         )
         assert isinstance(response, Task) or response is None
         self.post_process(response=response, input_task=task)
+        return response
 
     def get_full_prompt(self, task: Task, system_prompt: Optional[str] = None) -> str:
         """The formatted prompt for ``task``. ``system_prompt`` lets a caller that
@@ -354,6 +363,13 @@ class LLMTaskWorker(BaseLLMTaskWorker):
 
 
 class CachedLLMTaskWorker(CachedTaskWorker, LLMTaskWorker):
+    def _invoke_llm(self, task: Task) -> Optional[Task]:
+        response = super()._invoke_llm(task)
+        if response is None:
+            # a later run may get an answer
+            self._skip_cache()
+        return response
+
     def _get_cache_key(self, task: Task) -> str:
         """Generate a unique cache key for the input task including the prompt template and model name."""
         upstream_cache_key = super()._get_cache_key(task)
@@ -365,4 +381,9 @@ class CachedLLMTaskWorker(CachedTaskWorker, LLMTaskWorker):
         upstream_cache_key += (
             f" - {system_prompt} - {full_prompt} - {self.llm.model_name}"
         )
+        # appended only when set, so that keys without an effort stay the same;
+        # mocks and other stand-ins may not have a real effort
+        effort = getattr(self.llm, "effort", None)
+        if isinstance(effort, str) and effort:
+            upstream_cache_key += f" - effort={effort}"
         return hashlib.sha1(upstream_cache_key.encode()).hexdigest()

@@ -1,5 +1,6 @@
 # test_llm_task.py
 
+import hashlib
 import unittest
 from typing import List, Optional, Type
 from unittest.mock import MagicMock, Mock, patch
@@ -197,6 +198,44 @@ class TestLLMTaskWorker(unittest.TestCase):
             key = worker._get_cache_key(DummyTask(content="x"))
         self.assertEqual(worker.calls, 1)
         self.assertTrue(key)
+
+    def test_cache_key_includes_effort_only_when_set(self):
+        import tempfile
+
+        from planai.cached_task import CachedTaskWorker
+        from planai.llm_task import CachedLLMTaskWorker
+
+        class Worker(CachedLLMTaskWorker):
+            output_types: list = [DummyOutputTask]
+
+        task = DummyTask(content="x")
+        llm = Mock(spec=LLMInterface)
+        llm.model_name = "model"
+        llm.support_structured_outputs = True
+        llm.generate_full_prompt.return_value = "full prompt"
+
+        with tempfile.TemporaryDirectory() as cache_dir:
+            worker = Worker(llm=llm, prompt="p", cache_dir=cache_dir)
+
+            def key(effort):
+                llm.effort = effort
+                return worker._get_cache_key(task)
+
+            # the key as it was before effort existed: no attribute at all
+            without_effort = hashlib.sha1(
+                (
+                    CachedTaskWorker._get_cache_key(worker, task)
+                    + f" - {worker.system_prompt} - full prompt - model"
+                ).encode()
+            ).hexdigest()
+            self.assertEqual(worker._get_cache_key(task), without_effort)
+
+            # anything that is not a non-empty string leaves the key alone
+            for effort in (None, "", Mock()):
+                self.assertEqual(key(effort), without_effort)
+
+            self.assertNotEqual(key("low"), without_effort)
+            self.assertNotEqual(key("low"), key("high"))
 
     def test_get_system_prompt_defaults_to_the_field(self):
         self.assertEqual(

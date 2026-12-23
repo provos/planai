@@ -12,10 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import unittest
-from typing import List, Type
-from unittest.mock import patch
+from typing import List, Optional, Type
+from unittest.mock import Mock, patch
+
+from llm_interface import LLMInterface
 
 from planai.cached_task import CachedTaskWorker, TaskWorker
+from planai.llm_task import CachedLLMTaskWorker
 from planai.task import Task
 from planai.testing import MockCache
 
@@ -54,6 +57,26 @@ class SinkTaskWorker(TaskWorker):
 class SinkTaskWorker2(TaskWorker):
     def consume_work(self, task: DummyOutputTask2):
         pass
+
+
+class NoOutputCachedTaskWorker(CachedTaskWorker):
+    def consume_work(self, task: DummyInputTask):
+        pass
+
+
+class DummyCachedLLMTaskWorker(CachedLLMTaskWorker):
+    """Publishes nothing if the LLM answers "drop"."""
+
+    output_types: List[Type[Task]] = [DummyOutputTask]
+    llm_input_type: Type[Task] = DummyInputTask
+    prompt: str = "Process this"
+    fallback: Optional[str] = None
+
+    def post_process(self, response: Optional[Task], input_task: Task):
+        if response is None and self.fallback:
+            response = DummyOutputTask(processed_data=self.fallback)
+        if response is None or response.processed_data != "drop":
+            super().post_process(response, input_task)
 
 
 class TestCachedTaskWorker(unittest.TestCase):
@@ -193,6 +216,55 @@ class TestCachedTaskWorker(unittest.TestCase):
                     mock_valid.assert_called_once_with(task, cached_result)
                     mock_consume.assert_called_once_with(task)
                     mock_publish.assert_not_called()
+
+    def test_worker_without_output_is_cached(self):
+        worker = NoOutputCachedTaskWorker()
+        with patch.object(
+            NoOutputCachedTaskWorker, "consume_work", autospec=True
+        ) as mock_consume:
+            worker._pre_consume_work(DummyInputTask(data="test"))
+            worker._pre_consume_work(DummyInputTask(data="test"))
+        mock_consume.assert_called_once()
+
+    def _consume_with_llm(self, *answers: Optional[str], **kwargs):
+        """Consumes the same task once for each answer that the LLM would give.
+
+        Returns the published data and the number of calls to the LLM.
+        """
+        llm = Mock(spec=LLMInterface)
+        llm.support_structured_outputs = True
+        llm.model_name = "test-model"
+        llm.generate_full_prompt.return_value = "full prompt"
+        worker = DummyCachedLLMTaskWorker(llm=llm, **kwargs)
+        worker.register_consumer(DummyOutputTask, self.sink_worker)
+        worker._graph = Mock()
+
+        for answer in answers:
+            llm.generate_pydantic.return_value = (
+                None if answer is None else DummyOutputTask(processed_data=answer)
+            )
+            worker._pre_consume_work(DummyInputTask(data="test"))
+
+        published = [
+            call.args[1].processed_data
+            for call in worker._graph._dispatcher.add_work.call_args_list
+        ]
+        return published, llm.generate_pydantic.call_count
+
+    def test_missing_llm_answer_is_not_cached(self):
+        # the first valid answer is cached
+        self.assertEqual(
+            self._consume_with_llm(None, "answer", "unused"), (["answer"] * 2, 2)
+        )
+
+    def test_output_for_missing_llm_answer_is_not_cached(self):
+        self.assertEqual(
+            self._consume_with_llm(None, "answer", fallback="sorry"),
+            (["sorry", "answer"], 2),
+        )
+
+    def test_llm_answer_without_output_is_cached(self):
+        self.assertEqual(self._consume_with_llm("drop", "unused"), ([], 1))
 
     def test_two_consumers_invalid_consumer_name(self):
         second_sink_worker = SinkTaskWorker()

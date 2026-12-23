@@ -482,12 +482,12 @@ def guess_model(settings: Dict[str, str]):
 
     if os.environ.get("OPENAI_API_KEY"):
         settings["provider"] = "openai"
-        settings["model"] = "gpt-4o-mini"
+        settings["model"] = "gpt-6-luna"
         return
 
     if os.environ.get("ANTHROPIC_API_KEY"):
         settings["provider"] = "anthropic"
-        settings["model"] = "claude-3-haiku-20240307"
+        settings["model"] = "claude-haiku-5-5"
 
     # we leave the model as is
     return

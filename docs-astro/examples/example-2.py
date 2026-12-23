@@ -63,7 +63,7 @@ processor = DataProcessor()
 analyzer = AIAnalyzer(
     llm=llm_from_config(
         provider="openai",
-        model_name="gpt-4o",
+        model_name="gpt-6.1-terra",
     )
 )
 result_printer = ResultPrinter()

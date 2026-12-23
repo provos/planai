@@ -18,7 +18,7 @@ from planai import llm_from_config
 # Set OPENAI_API_KEY in your environment
 llm = llm_from_config(
     provider="openai",
-    model_name="gpt-4"
+    model_name="gpt-6-luna"
 )
 ```
 
@@ -35,6 +35,20 @@ llm = llm_from_config(
 ```
 
 Anthropic requests use structured outputs and prompt caching by default.
+
+### Google Gemini and OpenRouter
+
+```python
+# Set GEMINI_API_KEY in your environment
+llm = llm_from_config(provider="gemini", model_name="gemini-3.8-flash")
+
+# Set OPENROUTER_API_KEY in your environment
+llm = llm_from_config(provider="openrouter", model_name="anthropic/claude-haiku-5.5")
+```
+
+`effort` controls how much a model reasons and is accepted by the `openai`, `anthropic`, `gemini` and `openrouter` providers. The value is passed to the provider unchanged, so which values are valid depends on the model. `max_tokens` defaults to 16384 and includes reasoning tokens.
+
+Models that no longer accept `temperature` (including all Claude models) ignore it and log a warning.
 
 ### Ollama (Local Models)
 
@@ -59,7 +73,7 @@ from planai import LLMTaskWorker
 from typing import Type
 
 class TextSummarizer(LLMTaskWorker):
-    prompt = "Summarize the following text in 2-3 sentences"
+    prompt: str = "Summarize the following text in 2-3 sentences"
     llm_input_type: Type[Task] = TextDocument
     output_types: List[Type[Task]] = [Summary]
 
@@ -75,10 +89,10 @@ Set the context for your LLM:
 
 ```python
 class ExpertAnalyzer(LLMTaskWorker):
-    prompt = "Analyze this data and provide insights"
-    system_prompt = """You are a data analysis expert with deep knowledge 
+    prompt: str = "Analyze this data and provide insights"
+    system_prompt: str = """You are a data analysis expert with deep knowledge 
     of statistics and pattern recognition. Provide clear, actionable insights."""
-    llm_input_type = DataSet
+    llm_input_type: Type[Task] = DataSet
     output_types: List[Type[Task]] = [Analysis]
 ```
 
@@ -99,9 +113,9 @@ class SentimentResult(Task):
     reasoning: str
 
 class SentimentAnalyzer(LLMTaskWorker):
-    prompt = """Analyze the sentiment of this text. 
+    prompt: str = """Analyze the sentiment of this text. 
     Identify key phrases that indicate the sentiment."""
-    llm_input_type = TextData
+    llm_input_type: Type[Task] = TextData
     output_types: List[Type[Task]] = [SentimentResult]
 
 llm = llm_from_config(
@@ -141,8 +155,8 @@ Control how data is presented to the LLM:
 
 ```python
 class FilteredAnalyzer(LLMTaskWorker):
-    prompt = "Analyze this filtered data"
-    llm_input_type = RawData
+    prompt: str = "Analyze this filtered data"
+    llm_input_type: Type[Task] = RawData
     output_types: List[Type[Task]] = [Analysis]
     
     def pre_process(self, task: RawData) -> Optional[Task]:
@@ -162,30 +176,27 @@ class FilteredAnalyzer(LLMTaskWorker):
 Enable LLMs to call functions or use tools:
 
 ```python
-from planai import Tool
+from planai import Tool, tool
 from typing import Literal
 
-class WeatherTool(Tool):
+@tool(name="get_weather")
+def get_weather(location: str, unit: Literal["celsius", "fahrenheit"] = "celsius") -> dict:
     """Get current weather for a location"""
-    
-    name: str = "get_weather"
-    
-    def execute(self, location: str, unit: Literal["celsius", "fahrenheit"] = "celsius") -> dict:
-        # Implementation to fetch weather
-        return {
-            "location": location,
-            "temperature": 22,
-            "unit": unit,
-            "condition": "sunny"
-        }
+    # Implementation to fetch weather
+    return {
+        "location": location,
+        "temperature": 22,
+        "unit": unit,
+        "condition": "sunny"
+    }
 
 class AssistantWorker(LLMTaskWorker):
-    prompt = "Help the user with their request"
-    llm_input_type = UserRequest
+    prompt: str = "Help the user with their request"
+    llm_input_type: Type[Task] = UserRequest
     output_types: List[Type[Task]] = [AssistantResponse]
     
     # Enable tool usage
-    tools = [WeatherTool()]
+    tools: List[Tool] = [get_weather]
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -200,8 +211,8 @@ The `tools` field binds the same tools to every task. Override `get_tools()` whe
 from planai import LLMTaskWorker, Workspace, make_file_tools
 
 class RepoReviewer(LLMTaskWorker):
-    prompt = "Review the repository and report the three most important issues"
-    llm_input_type = RepoTask
+    prompt: str = "Review the repository and report the three most important issues"
+    llm_input_type: Type[Task] = RepoTask
     output_types: List[Type[Task]] = [Review]
     max_tool_rounds: int = 30
 
@@ -217,10 +228,10 @@ For real-time applications, enable response streaming:
 
 ```python
 class StreamingAnalyzer(LLMTaskWorker):
-    prompt = "Provide a detailed analysis"
-    llm_input_type = Document
+    prompt: str = "Provide a detailed analysis"
+    llm_input_type: Type[Task] = Document
     output_types: List[Type[Task]] = [Analysis]
-    stream = True
+    stream: bool = True
     
     def handle_stream(self, chunk: str):
         # Process streaming chunks
@@ -233,12 +244,12 @@ Monitor and control token usage:
 
 ```python
 class TokenAwareAnalyzer(LLMTaskWorker):
-    prompt = "Analyze this document"
-    llm_input_type = Document
+    prompt: str = "Analyze this document"
+    llm_input_type: Type[Task] = Document
     output_types: List[Type[Task]] = [Analysis]
     
     # Set token limits
-    max_tokens = 2000
+    max_tokens: int = 2000
     
     def consume_work(self, task: Document):
         # Pre-check document size
@@ -253,32 +264,17 @@ class TokenAwareAnalyzer(LLMTaskWorker):
 
 ## Error Handling
 
-Implement robust error handling for LLM operations:
+If the provider cannot be reached or rejects a request (timeout, rate limit, server error, bad API key, invalid request), `llm-interface` raises `ProviderError` after its own retries of transient errors. `LLMTaskWorker` lets it propagate: the task is retried up to `num_retries` times and is then recorded as failed. Nothing is published downstream and nothing is cached, and `post_process` is not called.
 
 ```python
 class RobustAnalyzer(LLMTaskWorker):
-    prompt = "Analyze this data"
-    llm_input_type = DataTask
-    output_types: List[Type[Task]] = [Analysis, ErrorResult]
-    
-    # Retry configuration
-    max_retries = 3
-    retry_delay = 1.0
-    
-    def consume_work(self, task: DataTask):
-        try:
-            super().consume_work(task)
-        except RateLimitError:
-            # Handle rate limiting
-            self.delay_and_retry(task)
-        except InvalidResponseError as e:
-            # LLM returned invalid format
-            self.publish_work(ErrorResult(
-                error="Invalid LLM response",
-                details=str(e),
-                input_task_id=task.id
-            ))
+    prompt: str = "Analyze this data"
+    llm_input_type: Type[Task] = DataTask
+    output_types: List[Type[Task]] = [Analysis]
+    num_retries: int = 3
 ```
+
+If the model answers but the answer is unusable (a refusal, a truncated answer or output that does not match the schema), `llm-interface` asks again and, if that also fails, `post_process` receives `None`.
 
 ## Caching LLM Responses
 
@@ -288,13 +284,13 @@ Use `CachedLLMTaskWorker` for development and cost optimization:
 from planai import CachedLLMTaskWorker
 
 class CachedAnalyzer(CachedLLMTaskWorker):
-    prompt = "Perform expensive analysis"
-    llm_input_type = ComplexData
+    prompt: str = "Perform expensive analysis"
+    llm_input_type: Type[Task] = ComplexData
     output_types: List[Type[Task]] = [Analysis]
     
     # Cache configuration
-    cache_ttl = 3600  # 1 hour
-    cache_key_prefix = "analysis_v1"
+    cache_ttl: int = 3600  # 1 hour
+    cache_key_prefix: str = "analysis_v1"
 ```
 
 ## Best Practices
@@ -333,13 +329,13 @@ class CachedAnalyzer(CachedLLMTaskWorker):
 
 ```python
 class ResearchAssistant(LLMTaskWorker):
-    prompt = "Generate search queries for this topic"
-    llm_input_type = ResearchTopic
+    prompt: str = "Generate search queries for this topic"
+    llm_input_type: Type[Task] = ResearchTopic
     output_types: List[Type[Task]] = [SearchQueries]
 
 class Synthesizer(LLMTaskWorker):
-    prompt = "Synthesize these search results into a report"
-    llm_input_type = SearchResults
+    prompt: str = "Synthesize these search results into a report"
+    llm_input_type: Type[Task] = SearchResults
     output_types: List[Type[Task]] = [Report]
 
 # Connect in workflow
@@ -376,8 +372,8 @@ class EnsembleAnalyzer(TaskWorker):
 
 ```python
 class ContextChainWorker(LLMTaskWorker):
-    prompt = "Continue the analysis"
-    llm_input_type = IntermediateResult
+    prompt: str = "Continue the analysis"
+    llm_input_type: Type[Task] = IntermediateResult
     output_types: List[Type[Task]] = [FinalResult]
     
     def format_prompt(self, task: IntermediateResult) -> str:
@@ -409,10 +405,10 @@ class ContextChainWorker(LLMTaskWorker):
 
 ```python
 class DebugAnalyzer(LLMTaskWorker):
-    prompt = "Analyze this data"
-    llm_input_type = DataTask
+    prompt: str = "Analyze this data"
+    llm_input_type: Type[Task] = DataTask
     output_types: List[Type[Task]] = [Analysis]
-    debug_mode = True  # Logs prompts and responses
+    debug_mode: bool = True  # Logs prompts and responses
 ```
 
 ### Token Usage Tracking
