@@ -703,7 +703,7 @@ class TestGraphCompletion(unittest.TestCase):
     def test_raising_status_callback_does_not_hang_graph(self):
         messages = []
 
-        def callback(metadata, provenance, worker, task, message, object=None):
+        def callback(metadata, provenance, worker, task, message, object):
             messages.append(message)
             raise RuntimeError("Error in user code")
 

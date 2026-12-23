@@ -105,7 +105,7 @@ class TestProvenanceTracker(unittest.TestCase):
 
         # Verify callback was called with correct arguments
         mock_callback.assert_called_once_with(
-            mock_metadata, (("Task1", 1),), None, None, "Task removed"
+            mock_metadata, (("Task1", 1),), None, None, "Task removed", None
         )
 
     def test_raising_callback_does_not_prevent_removal(self):
@@ -119,7 +119,7 @@ class TestProvenanceTracker(unittest.TestCase):
         with self.assertLogs(level="ERROR") as logs:
             self.provenance_tracker._remove_provenance(task, DummyTaskWorkerSimple())
 
-        callback.assert_called_once_with({}, prefix, None, None, "Task removed")
+        callback.assert_called_once_with({}, prefix, None, None, "Task removed", None)
         self.assertIn("Error in user code", logs.output[0])
         self.assertEqual(self.provenance_tracker.provenance, {})
         self.assertEqual(self.provenance_tracker.task_state, {})

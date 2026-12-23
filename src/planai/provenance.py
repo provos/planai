@@ -167,6 +167,7 @@ class ProvenanceTracker:
                             None,
                             None,
                             "Task removed",
+                            None,
                         )
                     except Exception as e:
                         # We are called while the dispatcher does its accounting.
