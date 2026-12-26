@@ -631,7 +631,8 @@ class TestDispatcherThreading(unittest.TestCase):
         ) and time.time() - start_time < 60:  # 60 second timeout
             if self.dispatcher._dispatch_once():
                 processed_count += 1
-            time.sleep(0.001)  # Small delay to allow for task completion
+            else:
+                time.sleep(0.001)  # Wait briefly only when no task was dispatched
 
         logging.debug(f"Work queue size: {self.dispatcher.work_queue.qsize()}")
         logging.debug(f"Active tasks: {self.dispatcher.active_tasks}")
