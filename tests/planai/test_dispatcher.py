@@ -195,16 +195,6 @@ class TestDispatcher(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["type"], "DummyTask")
 
-    def test_notify_completed(self):
-        future = Mock()
-        worker = DummyTaskWorkerSimple()
-        worker._graph = self.graph
-        task = DummyTask(data="test")
-        self.dispatcher.increment_active_tasks(worker)
-        self.dispatcher._task_completed(worker, task, future)
-        self.assertEqual(self.dispatcher.active_tasks, 0)
-        self.assertTrue(self.dispatcher.task_completion_event.is_set())
-
     def test_task_completed(self):
         worker = Mock(spec=TaskWorker)
         worker._graph = self.graph
