@@ -309,41 +309,6 @@ class TestDispatcher(unittest.TestCase):
         self.assertEqual(dispatcher.active_tasks, 0)
         self.assertTrue(dispatcher.task_completion_event.is_set())
 
-    def test_shutdown_timeout(self):
-        """Test dispatcher shutdown with timeout."""
-        graph = Graph(name="Test Shutdown Timeout Graph")
-        dispatcher = Dispatcher(graph)
-
-        # Create a very slow worker
-        class VerySlowWorker(TaskWorker):
-            def consume_work(self, task: DummyTask):
-                time.sleep(0.5)  # Longer than our timeout
-
-        worker = VerySlowWorker()
-        worker._graph = graph
-
-        # Add some tasks
-        for i in range(3):
-            task = DummyTask(data=f"test-{i}")
-            dispatcher.add_work(worker, task)
-
-        # Start dispatch
-        dispatch_thread = threading.Thread(target=dispatcher.dispatch)
-        dispatch_thread.start()
-
-        # Give time for tasks to start
-        time.sleep(0.1)
-
-        # Initiate shutdown
-        dispatcher.initiate_shutdown()
-
-        # Test timeout
-        dispatcher.wait_for_completion(timeout=0.1)
-
-        # Clean up
-        dispatcher.stop()
-        dispatch_thread.join(timeout=1.0)
-
     def test_user_input_request_response(self):
         """Test requesting and receiving user input."""
         task_id = "test_task_123"

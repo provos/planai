@@ -33,7 +33,7 @@ class RepeatWorker(TaskWorker):
         super().__init__(**data)
 
     def consume_work(self, task: InputTask):
-        time.sleep(random.uniform(0.1, 0.4))
+        time.sleep(random.uniform(0.001, 0.005))
         self.publish_work(task.model_copy(), task)
 
 
@@ -47,7 +47,7 @@ class FanOutWorker(TaskWorker):
     def consume_work(self, task: InputTask):
         with self.lock:
             self._call_count += 1
-        time.sleep(random.uniform(0.1, 0.4))
+        time.sleep(random.uniform(0.001, 0.005))
         for i in range(3):
             output = FanOutTask(data=f"{task.data}-{i}")
             self.publish_work(output, task)
@@ -74,7 +74,7 @@ class JoinFanOutWorker(JoinedTaskWorker):
             self._call_count += 1
         summary = ", ".join([task.data for task in tasks])
         output = SummaryTask(summary=summary)
-        time.sleep(random.uniform(0.1, 0.4))
+        time.sleep(random.uniform(0.001, 0.005))
         self.publish_work(output, tasks[0])
 
     @property
@@ -101,7 +101,7 @@ class FinalJoinedWorker(JoinedTaskWorker):
         with self.lock:
             self._call_count += 1
 
-        time.sleep(random.uniform(0.1, 0.4))
+        time.sleep(random.uniform(0.001, 0.005))
         output = FinalOutputTask(result=len(tasks))
         self.publish_work(output, tasks[0])
 
