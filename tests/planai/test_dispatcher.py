@@ -541,6 +541,75 @@ class TestDispatcher(unittest.TestCase):
         self.assertFalse(self.dispatcher.task_completion_event.is_set())
         self.dispatcher.stop(timeout=10)
 
+    def test_overlapping_wait_for_completion(self):
+        # Graphs sharing a dispatcher wait for completion on their own threads.
+        # Another caller finishes between our check for the pool and its use.
+        dispatcher = self.dispatcher
+        shutdown_calls = []
+
+        class Pool:
+            checked = False
+
+            def __bool__(self):
+                if not self.checked:
+                    self.checked = True
+                    dispatcher.wait_for_completion()
+                return True
+
+            def shutdown(self, **kwargs):
+                shutdown_calls.append(kwargs)
+
+        dispatcher._thread_pool = Pool()
+        dispatcher.task_completion_event.set()
+        dispatcher.wait_for_completion()
+
+        # both callers have to wait for the running tasks
+        self.assertEqual(shutdown_calls, [{"wait": True, "cancel_futures": True}] * 2)
+        self.assertIsNone(dispatcher._thread_pool)
+
+    def _dispatch_with_closing_pool(self, close_pool):
+        """Runs close_pool() after a task was dequeued but before it is submitted."""
+        worker = DummyTaskWorkerSimple()
+        worker._graph = self.graph
+        task = DummyTask(data="test")
+        task._provenance = [("InitialTaskWorker", 1)]
+        self.dispatcher._thread_pool = concurrent.futures.ThreadPoolExecutor()
+        self.dispatcher.add_work(worker, task)
+
+        increment = self.dispatcher.increment_active_tasks
+
+        def close_and_increment(worker):
+            close_pool()
+            increment(worker)
+
+        with patch.object(
+            self.dispatcher, "increment_active_tasks", side_effect=close_and_increment
+        ):
+            self.dispatcher._dispatch_once()
+
+    def test_dispatch_during_shutdown_drops_task(self):
+        def pool_closed():
+            self.dispatcher.initiate_shutdown()
+            self.dispatcher._thread_pool.shutdown()
+
+        def pool_removed():
+            self.dispatcher.initiate_shutdown()
+            self.dispatcher.wait_for_completion()
+
+        for close_pool in (pool_closed, pool_removed):
+            with self.subTest(close_pool.__name__):
+                self.dispatcher._shutdown_initiated = False
+                # this is what the dispatcher thread calls; an exception would end it
+                self._dispatch_with_closing_pool(close_pool)
+                self.assertEqual(self.dispatcher.active_tasks, 0)
+                self.assertEqual(self.dispatcher.total_completed_tasks, 0)
+
+    def test_dispatch_to_closed_pool_without_shutdown_raises(self):
+        with self.assertRaises(RuntimeError):
+            self._dispatch_with_closing_pool(
+                lambda: self.dispatcher._thread_pool.shutdown()
+            )
+
 
 class TestDispatcherThreading(unittest.TestCase):
     def setUp(self):

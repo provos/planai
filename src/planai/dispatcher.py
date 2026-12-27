@@ -298,7 +298,19 @@ class Dispatcher:
         task_completed_callback: callable,
     ):
         self.increment_active_tasks(worker)
-        future = self._thread_pool.submit(*arguments)
+        try:
+            pool = self._thread_pool
+            if pool is None:
+                raise RuntimeError("The thread pool has been shut down")
+            future = pool.submit(*arguments)
+        except RuntimeError:
+            if not self._shutdown_initiated:
+                raise
+            # A shutdown can close the pool at any time. Work that has not
+            # started by then is dropped, just like work that is still queued.
+            logging.info("Dropping work for %s due to shutdown", worker.name)
+            self._finish_active_task(worker)
+            return
         future.add_done_callback(task_completed_callback)
 
     def _dispatch_user_requests(self):
@@ -653,19 +665,28 @@ class Dispatcher:
                 # Sleep for a short time to avoid busy waiting
                 time.sleep(0.1)
 
-        if self._thread_pool:
+        # Graphs sharing a dispatcher and shutdown() may get here concurrently.
+        # Hold the pool and the web thread locally, so that another caller
+        # clearing the attributes cannot race us. Shutting down twice is fine
+        # and makes every caller wait for the running tasks.
+        pool = self._thread_pool
+        if pool:
             logging.info("Shutting down thread pool")
-            self._thread_pool.shutdown(wait=True, cancel_futures=True)
+            pool.shutdown(wait=True, cancel_futures=True)
             logging.info("Thread pool shut down")
-            self._thread_pool = None
+            with self.task_lock:
+                # start() may have created a new one already
+                if self._thread_pool is pool:
+                    self._thread_pool = None
 
-        if self._web_thread:
+        web_thread = self._web_thread
+        if web_thread:
             logging.info("Stopping web thread")
             try:
                 shutdown_web_interface()
             except Exception as e:
                 logging.warning(f"Error shutting down web interface: {e}")
-            self._web_thread.join(timeout=0.5)
+            web_thread.join(timeout=0.5)
             self._web_thread = None
 
     def has_dashboard(self):
